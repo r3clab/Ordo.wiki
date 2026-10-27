@@ -1,4 +1,5 @@
-Welcome to the Ordo wiki!
+Ordo runs container jobs across SSH-accessible Linux workers.
 
-- [Getting started](https://github.com/r3clab/Ordo/wiki/Getting-started): set up workers, start the server, write and submit jobs, and find their results.
-- [Command map](https://github.com/r3clab/Ordo/wiki/Command-map): what every CLI command does.
+- [Getting started](https://github.com/r3clab/Ordo/wiki/Getting-started) covers setup, submission, and results.
+- [Command reference](https://github.com/r3clab/Ordo/wiki/Command-map) covers CLI options, job control, and recovery.
+- The [README](https://github.com/r3clab/Ordo#readme) describes configuration and job fields.

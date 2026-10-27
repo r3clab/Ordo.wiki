@@ -1,77 +1,131 @@
-Every Ordo command runs on the server host and reaches the server through the Unix socket in its state directory: `--state DIR`, else `$ORDO_STATE`, else `$XDG_STATE_HOME/ordo/server` (`~/.local/state/ordo/server`).
+Run the server and CLI on the same host.
+Only the workers must run Linux.
+Ordo drives workers over SSH without installing an Ordo process on them.
 
 ## 1. Prepare workers
 
-Each worker needs Linux, rootless Podman with delegated `cpuset` and `memory` cgroup controllers, lingering for the worker user (`loginctl enable-linger`), and an SSH alias in the server's `~/.ssh/config` that logs in without prompting.
-Nothing of Ordo is installed on a worker.
+Workers need rootless Podman, cgroup v2 with delegated `cpuset` and `memory` controllers, and a systemd user manager with lingering enabled.
+Follow the [worker setup](https://github.com/r3clab/Ordo#worker-setup), then check that SSH from the server works without prompts.
 
-## 2. Configure the server
+## 2. Install and configure
 
-Write `~/.config/ordo/server.json` (`$XDG_CONFIG_HOME/ordo/server.json`; `ordo server --config FILE` reads another):
+With Nix and flakes enabled, install the CLI on the server host:
 
-```json
-{"workers":[{"host":"vegeta","cpus":"0-31,64-95","memory_mib":65536,"tags":["l40s"]}]}
+```sh
+nix profile add github:r3clab/Ordo
+mkdir -p ~/.config/ordo
 ```
 
-- `state_dir`, the worker's private directory, defaults to `~/.local/state/ordo/worker` in the worker user's home; the server asks for that home over SSH on first start and remembers it.
-- `cpus` is the pool of logical CPUs, in cpuset list syntax, that Ordo may hand out on that worker; it never uses a CPU outside it.
-- The pool must hold whole physical cores: every online SMT sibling of each listed CPU.
-  On a host where CPU `N` and `N+64` share a core, `"0-31,64-95"` is 32 physical cores, while `"1-32"` keeps the worker offline with `CPU 1 requires all online SMT siblings … in the pool`.
-  Find the pairs with `lscpu -e=CPU,CORE,ONLINE`.
-- Jobs request physical cores, each pinned exclusively to one attempt.
-- `memory_mib` is the total budget that running attempts' memory limits must fit within.
-- Neither reserves anything from the host: other processes may still use those CPUs and that memory.
+Save this as `~/.config/ordo/server.json`, replacing the host, CPU IDs, and memory budget:
+
+```json
+{
+  "workers": [
+    {"host": "cpu1", "cpus": "0,1,64,65", "memory_mib": 4096}
+  ]
+}
+```
+
+- `host` is an SSH host or alias.
+  Top-level `ssh_config` optionally selects a client config file.
+- `cpus` must include every online SMT sibling of each selected core.
+  Inspect the layout with `lscpu -e=CPU,CORE,SOCKET,ONLINE`.
+  If CPUs 0 and 64 share one core, and 1 and 65 share another, this pool has two physical cores.
+- `memory_mib` limits the combined memory budgets of running jobs.
+  These CPU and memory limits do not exclude unrelated host processes.
+- Worker `state_dir` defaults to `~/.local/state/ordo/worker` and must have mode 0700 if it already exists.
+  Set an absolute path explicitly if the worker will be offline on first start.
+
+See the [README](https://github.com/r3clab/Ordo#readme) for GPUs, tags, services, and config lookup.
+Secrets are files in a `secrets` directory beside the config, not a config field.
 
 ## 3. Start the server
 
 ```sh
-nix run github:r3clab/Ordo -- server
+ordo server
 ```
 
-It prints the web UI address and the path of its token file.
-When jobs need them, add `"secrets":{"NAME":"FILE"}` or `"services":{"NAME":"HOST:PORT"}` to the config; `listen` moves the web UI from `127.0.0.1:7331`.
+The server prints its web UI address, normally `http://127.0.0.1:7331`.
+Set `port` in the config to change the port.
+The listener stays on loopback.
+**There is no TLS or authentication.
+Use a single-user host and never expose the UI publicly.**
 
-## 4. Write jobs
+For remote browser access, use `ssh -L 7331:127.0.0.1:7331 SERVER`.
+Run CLI commands on the server host in another terminal.
 
-A job is one JSON line naming the `out` directory its results belong in, an `image`, its `resources`, and the command to run.
-`image` is a Nix installable that builds a nix2container image, built on the server host, or a registry image pinned as `docker://NAME@sha256:DIGEST`.
-Any generator may write them; a sweep is a loop:
+## 4. Write a job
+
+A job needs an output directory, image, and resources.
+This example assumes `/srv/eval#images.tools` builds a nix2container image with a shell entrypoint and `wc`.
+A registry image pinned as `docker://NAME@sha256:DIGEST` also works.
+Tag-only references are rejected.
+
+Create an input directory and save this job as `job.json`:
 
 ```sh
-for program in grep sed; do
-  for rep in 1 2 3; do
-    jq -nc --arg program "$program" --arg rep "$rep" '{
-      out: "results/\($program)/\($rep)",
-      image: "/srv/eval#images.klee",
-      inputs: {bitcode: "bitcode/\($program).bc"},
-      resources: {cores: 1, memory_mib: 4096},
-      args: ["-c", "klee --output-dir=/outputs/klee /inputs/bitcode"]
-    }'
-  done
-done > jobs.jsonl
+mkdir -p data
+printf '%s\n' 'Hello Ordo' > data/input.txt
 ```
 
-- Inputs mount read-only at `/inputs/NAME`; the job writes its results under `/outputs`.
-- Relative `out` and input paths are taken from the directory `ordo submit` runs in.
-- `steps` runs several containers in sequence, each with its own image and resources, each starting from the previous step's `/outputs`: for example, KLEE on one core, then replay and coverage on eight.
-- An input inside another unfinished job's `out` makes the job wait for that one, and skips it if that job fails.
-- `ordo schema` prints the JSON Schema.
+```json
+{
+  "out": "results/word-count",
+  "inputs": {"dataset": "data"},
+  "image": "/srv/eval#images.tools",
+  "resources": {"cores": 1, "memory_mib": 256},
+  "timeout_seconds": 60,
+  "args": ["-c", "wc -w < /inputs/dataset/input.txt > /outputs/count.txt"]
+}
+```
+
+Inputs are server-host directories containing only regular files and directories.
+Ordo snapshots them and mounts them read-only at `/inputs/NAME`.
+Tasks write results to `/outputs`.
+Relative input and output paths start where you run `ordo submit`.
+
+For multiple containers, use up to 32 `steps`, each with its own image and resources.
+Each step starts from the previous step's outputs.
+See the [two-step example](https://github.com/r3clab/Ordo#jobs).
+An input under an unfinished job's `out` waits for it to succeed.
+Failure or cancellation skips the dependent job.
+Put dependencies before their consumers in a batch.
 
 ## 5. Submit and wait
 
+Use `jq` to convert the example into JSONL with one job per line:
+
 ```sh
+jq -c . job.json > jobs.jsonl
 ordo submit --file jobs.jsonl --wait
 ```
 
-It prints one result per line, then each job's line again with its final state as it ends, and exits nonzero if any did not succeed.
-Resubmitting the same file is safe: a line whose `out` already holds results is done, a line whose job is still unfinished returns that job, and the same `out` with a changed request is an error.
+The command reports each submission, then each tracked job's final result.
+It exits nonzero if a submission fails or a tracked job does not succeed.
+A submission error prevents waiting but does not undo accepted jobs.
+
+A nonempty `out` with no unfinished job returns `done`, even after a task failure.
+A matching unfinished request returns `existing`.
+A changed request for that unfinished `out` is rejected.
+Run `ordo schema` to inspect the full job format without starting a server.
 
 ## 6. Watch and control
 
-Use the web UI, `ordo queue list [--under DIR]`, or `ordo queue get --out DIR`.
-`ordo queue cancel` and `stop` take `--id ID`, `--out DIR`, or `--under DIR`, plus `--reason TEXT`; see [stop versus cancel](https://github.com/r3clab/Ordo/wiki/Command-map#stop-versus-cancel).
+Use the UI or `ordo queue list --under results` to watch jobs.
+Inspect one with `ordo queue get --out results/word-count`.
+
+`ordo queue stop` ends a running step but keeps its outputs.
+Later steps run if it exits successfully.
+`ordo queue cancel` abandons the job without delivering outputs.
+See the [command reference](https://github.com/r3clab/Ordo/wiki/Command-map) for selectors and recovery behavior.
 
 ## 7. Read results
 
-Each job's results are in its `out`, with `.ordo/job.json` (the full record, including its final state) and each step's logs as `.ordo/STEP.stdout` and `.ordo/STEP.stderr`.
-A failed job delivers what it wrote too; delete its `out` and resubmit to run it again.
+Results arrive atomically in `out`, including `.ordo/job.json` with the full attempt history.
+Each step's last collected logs are `.ordo/STEP.stdout` and `.ordo/STEP.stderr`.
+`STEP` is its name or its position starting at 1.
+Do not create `/outputs/.ordo`, which Ordo reserves for metadata.
+
+Task failures still deliver collected outputs.
+Cancelled and skipped jobs deliver nothing.
+To rerun a finished job, use a new `out` or move the old results aside before resubmitting.
