@@ -3,15 +3,14 @@ Command names below identify operations; run `ordo <command> --help` for require
 
 ## Managed queue
 
-Start `ordo server` first; it drives the configured workers over SSH, one connection per worker, and installs nothing on them.
+Start `ordo server` first, for example with `nix run github:r3clab/Ordo -- server`, whose build bundles nix2container's `skopeo`; it drives the configured workers over SSH, one connection per worker, and installs nothing on them.
 The other commands take the **server's state directory** as `--state`.
 The client talks to a local private Unix socket, not a public network API.
 
 | Command | What it does |
 | --- | --- |
 | `ordo server` | Start the durable queue, worker reconciliation over SSH, and loopback web UI. |
-| `ordo submit` | Queue JSONL jobs from stdin or `--file`; return one submission result per line. |
-| `ordo queue workflow` | Submit an entire dependency graph atomically from `--file`. |
+| `ordo submit` | Queue JSONL from stdin or `--file`, where each line is a job or a workflow (a line with `tasks`, submitted atomically); return one result per line. |
 | `ordo queue list` | List a summary of every server job: state, workflow, image, resources, worker, and attempt count. |
 | `ordo queue get` | Inspect one job's full record and attempt history by `--id`. |
 | `ordo queue stop` | End a running job early, collect its result, and classify it by exit status; never retry it. |
@@ -20,7 +19,7 @@ The client talks to a local private Unix socket, not a public network API.
 | `ordo fetch` | Download succeeded jobs into `--into DIR`, one subdirectory per job; optionally select `--id` values or wait with `--wait`. |
 
 Images and input paths belong to the server's filesystem.
-Every image is `{"nix": INSTALLABLE}`, built and exported on the server.
+Every image is a Nix installable string, such as `"/path/flake#images.grep"` or `"/nix/store/….drv^*"`, built and exported on the server.
 Tasks run on workers in rootless Podman; the server schedules, transfers inputs/images, and collects verified results.
 Failed attempts remain visible, but `ordo fetch` downloads only succeeded jobs.
 A failed image or input upload returns the job to the queue with its error and does not count as an attempt.
@@ -49,6 +48,7 @@ This generates schemas, not jobs.
 ## Removed commands
 
 Workers now run no Ordo process, so the direct-worker and local commands are gone: `ordo worker …` (`start`, `info`, `put-image`, `submit`, `get`, `fetch`, `stop`, `cancel`), `ordo agent`, `ordo run`, and `ordo recover`.
+`ordo queue workflow` is gone too: submit a workflow as a line of `ordo submit`.
 Use the managed queue for every task.
 
 See the [project README](https://github.com/r3clab/Ordo#readme) for complete invocation examples, configuration, and execution guarantees.
