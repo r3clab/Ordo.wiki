@@ -69,13 +69,22 @@ Use a new `out` or move old results aside to rerun a finished job.
 `retry.task` defaults to 0 and `retry.infrastructure` defaults to 1.
 Each allows 0–10 retries per step.
 `timeout_seconds` applies to each attempt and expiry counts as a task failure.
-A failed image or input upload requeues the job without consuming an attempt.
+A retry waits 10 seconds, doubling with each earlier failure of the same kind in the step, up to 5 minutes.
+Other workers then have the retry to themselves for a minute before the worker it failed on may take it.
+A failed image or input upload requeues the job after 10 seconds without consuming an attempt.
 
 Running containers survive server restarts and SSH disconnects.
 Disconnects consume no retries.
 An uncertain outcome, such as a vanished container or changed worker machine ID, leaves the job `blocked` with its reservation held.
 Inspect the worker before cancelling to release the reservation.
 Blocked jobs are never retried automatically.
+
+## Cleanup
+
+Images and input snapshots that no unfinished job uses are removed from workers and the server after 24 hours without use.
+Ordo removes only images it loaded itself.
+The server forgets a finished job 30 days after it finished, deleting its record and logs.
+The job's `out/.ordo` keeps its own copy of both.
 
 ## Web UI
 

@@ -12,9 +12,9 @@ Unknown keys are rejected.
 Each worker requires these fields:
 
 - `host` names an SSH host or alias.
-- `cpus` lists logical CPU IDs, including every online SMT sibling of each selected core.
+- `cpus` lists logical CPU IDs, and each counts as one core that jobs request.
   Inspect the layout with `lscpu -e=CPU,CORE,SOCKET,ONLINE`.
-  Jobs request physical cores.
+  List one SMT sibling per physical core to keep jobs off shared physical cores.
 - `memory_mib` sets the combined memory budget for running jobs.
   CPU and memory limits do not exclude unrelated host processes.
 
@@ -45,9 +45,10 @@ Tag-only references are rejected.
 - `steps` accepts up to 32 containers, each with its own image and resources.
   A failed step ends the job after its retries.
 - `resources` requires positive `cores` and `memory_mib`, with an optional nonnegative `gpus` count.
+  Submission fails if no worker carrying the step's tags is configured with that much.
 - `tags` requires a worker carrying every listed tag.
   Submission fails if no configured worker matches.
-  Otherwise the step waits for matching capacity.
+  Otherwise the step waits for matching capacity, and `ordo queue get` shows each connected worker's reason under `pending`.
 - `timeout_seconds` limits each attempt's runtime.
   Zero means no timeout.
 - `retry.task` defaults to 0 and `retry.infrastructure` defaults to 1.

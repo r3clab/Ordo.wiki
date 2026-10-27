@@ -43,9 +43,9 @@ Save this as `~/.config/ordo/server.json`, replacing the host, CPU IDs, and memo
 
 - `host` is an SSH host or alias.
   Top-level `ssh_config` optionally selects a client config file.
-- `cpus` must include every online SMT sibling of each selected core.
+- `cpus` lists the logical CPUs jobs may use, and each counts as one core.
   Inspect the layout with `lscpu -e=CPU,CORE,SOCKET,ONLINE`.
-  If CPUs 0 and 64 share one core, and 1 and 65 share another, this pool has two physical cores.
+  If CPUs 0 and 64 share one physical core, list only one of them to keep jobs off shared physical cores.
 - `memory_mib` limits the combined memory budgets of running jobs.
   These CPU and memory limits do not exclude unrelated host processes.
 - Worker `state_dir` defaults to `~/.local/state/ordo/worker` and must have mode 0700 if it already exists.
