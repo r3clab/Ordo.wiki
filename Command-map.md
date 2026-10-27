@@ -12,8 +12,8 @@ The client talks to a local private Unix socket, not a public network API.
 | `ordo server` | Start the durable queue, worker bootstrap/reconciliation, and loopback web UI. |
 | `ordo submit` | Queue JSONL jobs from stdin or `--file`; return one submission result per line. |
 | `ordo queue workflow` | Submit an entire dependency graph atomically from `--file`. |
-| `ordo queue list` | List server jobs. |
-| `ordo queue get` | Inspect one job and its attempt history by `--id`. |
+| `ordo queue list` | List a summary of every server job: state, workflow, image, resources, worker, and attempt count. |
+| `ordo queue get` | Inspect one job's full record and attempt history by `--id`. |
 | `ordo queue stop` | End a running job early, collect its result, and classify it by exit status; never retry it. |
 | `ordo queue cancel` | Request job cancellation by `--id`; skip dependent tasks. |
 | `ordo queue cancel-workflow` | Request cancellation across the workflow named by `--id`. |
@@ -22,6 +22,7 @@ The client talks to a local private Unix socket, not a public network API.
 Images and input paths belong to the server's filesystem.
 Tasks run on workers in rootless Podman; the server schedules, transfers inputs/images, and collects verified results.
 Failed attempts remain visible, but `ordo fetch` downloads only succeeded jobs.
+A failed image or input upload returns the job to the queue with its error and does not count as an attempt.
 A disconnected worker is not assumed dead: unknown execution outcomes block automatic retries.
 
 The web UI uses a bearer token and listens on `127.0.0.1:7331` by default; remote browser access uses SSH forwarding.
