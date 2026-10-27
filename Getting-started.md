@@ -5,7 +5,22 @@ Ordo drives workers over SSH without installing an Ordo process on them.
 ## 1. Prepare workers
 
 Workers need rootless Podman, cgroup v2 with delegated `cpuset` and `memory` controllers, and a systemd user manager with lingering enabled.
-Follow the [worker setup](https://github.com/r3clab/Ordo#worker-setup), then check that SSH from the server works without prompts.
+On Ubuntu, run these commands as the worker user:
+
+```sh
+sudo apt update
+sudo apt install -y podman uidmap passt fuse-overlayfs dbus-user-session \
+  openssh-server tar findutils coreutils util-linux
+sudo systemctl enable --now ssh
+sudo loginctl enable-linger "$(id -un)"
+
+# Both files must contain a subordinate ID range for this user
+grep "^$(id -un):" /etc/subuid /etc/subgid
+```
+
+Verify rootless mode, cgroup v2, and both controllers with `podman info`.
+Installing packages may not enable delegation.
+Check that SSH from the server works without prompts.
 
 ## 2. Install and configure
 
@@ -36,7 +51,7 @@ Save this as `~/.config/ordo/server.json`, replacing the host, CPU IDs, and memo
 - Worker `state_dir` defaults to `~/.local/state/ordo/worker` and must have mode 0700 if it already exists.
   Set an absolute path explicitly if the worker will be offline on first start.
 
-See the [README](https://github.com/r3clab/Ordo#readme) for GPUs, tags, services, and config lookup.
+See [configuration options](https://github.com/r3clab/Ordo/wiki/Configuration-and-jobs#server-configuration) for GPUs, tags, and services, or [config lookup](https://github.com/r3clab/Ordo/wiki/Command-map#configuration-and-state) for custom paths.
 Secrets are files in a `secrets` directory beside the config, not a config field.
 
 ## 3. Start the server

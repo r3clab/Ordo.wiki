@@ -85,4 +85,4 @@ Submissions require the CLI socket.
 There is no TLS, bearer token, or other authentication.
 Use a single-user host, keep the listener on loopback, and use SSH forwarding for remote access.
 
-See [getting started](https://github.com/r3clab/Ordo/wiki/Getting-started) for setup and the [README](https://github.com/r3clab/Ordo#readme) for job fields and execution limits.
+See [getting started](https://github.com/r3clab/Ordo/wiki/Getting-started) for setup and [configuration and jobs](https://github.com/r3clab/Ordo/wiki/Configuration-and-jobs) for optional fields.
