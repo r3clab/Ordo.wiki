@@ -1,16 +1,19 @@
-Every Ordo command runs on the server host and reaches the server through the Unix socket in its state directory, so pass the same `--state DIR` to each one.
+Every Ordo command runs on the server host and reaches the server through the Unix socket in its state directory: `--state DIR`, else `$ORDO_STATE`, else `$XDG_STATE_HOME/ordo/server` (`~/.local/state/ordo/server`).
 
 ## 1. Prepare workers
 
 Each worker needs Linux, rootless Podman with delegated `cpuset` and `memory` cgroup controllers, lingering for the worker user (`loginctl enable-linger`), and an SSH alias in the server's `~/.ssh/config` that logs in without prompting.
 Nothing of Ordo is installed on a worker.
 
-## 2. Describe workers
+## 2. Configure the server
+
+Write `~/.config/ordo/server.json` (`$XDG_CONFIG_HOME/ordo/server.json`; `ordo server --config FILE` reads another):
 
 ```json
-[{"host":"vegeta","state_dir":"/home/me/.local/state/ordo","cpus":"0-31,64-95","memory_mib":65536,"tags":["l40s"]}]
+{"workers":[{"host":"vegeta","cpus":"0-31,64-95","memory_mib":65536,"tags":["l40s"]}]}
 ```
 
+- `state_dir`, the worker's private directory, defaults to `~/.local/state/ordo/worker` in the worker user's home; the server asks for that home over SSH on first start and remembers it.
 - `cpus` is the pool of logical CPUs, in cpuset list syntax, that Ordo may hand out on that worker; it never uses a CPU outside it.
 - The pool must hold whole physical cores: every online SMT sibling of each listed CPU.
   On a host where CPU `N` and `N+64` share a core, `"0-31,64-95"` is 32 physical cores, while `"1-32"` keeps the worker offline with `CPU 1 requires all online SMT siblings … in the pool`.
@@ -22,11 +25,11 @@ Nothing of Ordo is installed on a worker.
 ## 3. Start the server
 
 ```sh
-nix run github:r3clab/Ordo -- server --state ~/.local/state/ordo-server --workers workers.json
+nix run github:r3clab/Ordo -- server
 ```
 
 It prints the web UI address and the path of its token file.
-Add `--secret NAME=FILE` or `--service NAME=HOST:PORT` when tasks need them.
+When tasks need them, add `"secrets":{"NAME":"FILE"}` or `"services":{"NAME":"HOST:PORT"}` to the config; `listen` moves the web UI from `127.0.0.1:7331`.
 
 ## 4. Write tasks
 
@@ -54,7 +57,7 @@ A line with `tasks` is a workflow, whose tasks may name `depends_on` and `from`.
 ## 5. Submit
 
 ```sh
-ordo submit --state ~/.local/state/ordo-server --file "$(nix build --print-out-paths .#jobs)"
+ordo submit --file "$(nix build --print-out-paths .#jobs)"
 ```
 
 It prints one result per line.
@@ -68,7 +71,7 @@ Use the web UI, `ordo queue list`, or `ordo queue get --id ID`.
 ## 7. Fetch results
 
 ```sh
-ordo fetch --state ~/.local/state/ordo-server --into results --wait
+ordo fetch --into results --wait
 ```
 
 Each succeeded job lands in `results/ID/` with its outputs, `stdout.log`, `stderr.log`, and `run.json`.

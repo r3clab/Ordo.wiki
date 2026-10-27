@@ -4,7 +4,8 @@ Command names below identify operations; run `ordo <command> --help` for require
 ## Managed queue
 
 Start `ordo server` first, for example with `nix run github:r3clab/Ordo -- server`, whose build bundles nix2container's `skopeo`; it drives the configured workers over SSH, one connection per worker, and installs nothing on them.
-The other commands take the **server's state directory** as `--state`.
+`ordo server` reads its workers, services, secrets, and web UI address from `$XDG_CONFIG_HOME/ordo/server.json` (`--config FILE` overrides it).
+Every command finds the **server's state directory** from `--state`, else `$ORDO_STATE`, else `$XDG_STATE_HOME/ordo/server`.
 The client talks to a local private Unix socket, not a public network API.
 
 | Command | What it does |
