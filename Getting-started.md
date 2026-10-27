@@ -18,7 +18,7 @@ Write `~/.config/ordo/server.json` (`$XDG_CONFIG_HOME/ordo/server.json`; `ordo s
 - The pool must hold whole physical cores: every online SMT sibling of each listed CPU.
   On a host where CPU `N` and `N+64` share a core, `"0-31,64-95"` is 32 physical cores, while `"1-32"` keeps the worker offline with `CPU 1 requires all online SMT siblings … in the pool`.
   Find the pairs with `lscpu -e=CPU,CORE,ONLINE`.
-- Tasks request physical cores, each pinned exclusively to one attempt.
+- Jobs request physical cores, each pinned exclusively to one attempt.
 - `memory_mib` is the total budget that running attempts' memory limits must fit within.
 - Neither reserves anything from the host: other processes may still use those CPUs and that memory.
 
@@ -29,49 +29,49 @@ nix run github:r3clab/Ordo -- server
 ```
 
 It prints the web UI address and the path of its token file.
-When tasks need them, add `"secrets":{"NAME":"FILE"}` or `"services":{"NAME":"HOST:PORT"}` to the config; `listen` moves the web UI from `127.0.0.1:7331`.
+When jobs need them, add `"secrets":{"NAME":"FILE"}` or `"services":{"NAME":"HOST:PORT"}` to the config; `listen` moves the web UI from `127.0.0.1:7331`.
 
-## 4. Write tasks
+## 4. Write jobs
 
-A task is a JSON object whose `image` is a Nix installable that builds a nix2container image.
-In a flake, tasks are plain attrsets; `ordo.lib.image` turns an image derivation into an unbuilt `.drv` installable, and `ordo.lib.toJSONL` writes one line per task or workflow:
-
-```nix
-{
-  inputs.ordo.url = "github:r3clab/Ordo";
-  inputs.ordo.inputs.nix2container.follows = "nix2container";
-  # …
-  packages.x86_64-linux.jobs = pkgs.writeText "jobs.jsonl" (ordo.lib.toJSONL (map (seed: {
-    id = "eval-${seed}";
-    image = ordo.lib.image self.images.grep;
-    args = [ "-c" "run-eval --seed ${seed} > /outputs/score" ];
-    resources = { cores = 1; memory_mib = 256; };
-  }) [ "1" "2" "3" ]));
-}
-```
-
-Build it on the server host so the image `.drv` is in the server's Nix store.
-Any other generator may write the same JSONL; `ordo schema` prints its JSON Schema.
-A line with `tasks` is a workflow, whose tasks may name `depends_on` and `from`.
-
-## 5. Submit
+A job is one JSON line naming the `out` directory its results belong in, an `image`, its `resources`, and the command to run.
+`image` is a Nix installable that builds a nix2container image, built on the server host, or a registry image pinned as `docker://NAME@sha256:DIGEST`.
+Any generator may write them; a sweep is a loop:
 
 ```sh
-ordo submit --file "$(nix build --print-out-paths .#jobs)"
+for program in grep sed; do
+  for rep in 1 2 3; do
+    jq -nc --arg program "$program" --arg rep "$rep" '{
+      out: "results/\($program)/\($rep)",
+      image: "/srv/eval#images.klee",
+      inputs: {bitcode: "bitcode/\($program).bc"},
+      resources: {cores: 1, memory_mib: 4096},
+      args: ["-c", "klee --output-dir=/outputs/klee /inputs/bitcode"]
+    }'
+  done
+done > jobs.jsonl
 ```
 
-It prints one result per line.
-Resubmitting the same file is safe: only new IDs are queued, and an existing ID with a changed request is an error.
+- Inputs mount read-only at `/inputs/NAME`; the job writes its results under `/outputs`.
+- Relative `out` and input paths are taken from the directory `ordo submit` runs in.
+- `steps` runs several containers in sequence, each with its own image and resources, each starting from the previous step's `/outputs`: for example, KLEE on one core, then replay and coverage on eight.
+- An input inside another unfinished job's `out` makes the job wait for that one, and skips it if that job fails.
+- `ordo schema` prints the JSON Schema.
+
+## 5. Submit and wait
+
+```sh
+ordo submit --file jobs.jsonl --wait
+```
+
+It prints one result per line, then each job's line again with its final state as it ends, and exits nonzero if any did not succeed.
+Resubmitting the same file is safe: a line whose `out` already holds results is done, a line whose job is still unfinished returns that job, and the same `out` with a changed request is an error.
 
 ## 6. Watch and control
 
-Use the web UI, `ordo queue list`, or `ordo queue get --id ID`.
-`ordo queue cancel`, `cancel-workflow`, and `stop` take `--id ID [--reason TEXT]`; see [stop versus cancel](https://github.com/r3clab/Ordo/wiki/Command-map#stop-versus-cancel).
+Use the web UI, `ordo queue list [--under DIR]`, or `ordo queue get --out DIR`.
+`ordo queue cancel` and `stop` take `--id ID`, `--out DIR`, or `--under DIR`, plus `--reason TEXT`; see [stop versus cancel](https://github.com/r3clab/Ordo/wiki/Command-map#stop-versus-cancel).
 
-## 7. Fetch results
+## 7. Read results
 
-```sh
-ordo fetch --into results --wait
-```
-
-Each succeeded job lands in `results/ID/` with its outputs, `stdout.log`, `stderr.log`, and `run.json`.
+Each job's results are in its `out`, with `.ordo/job.json` (the full record, including its final state) and each step's logs as `.ordo/STEP.stdout` and `.ordo/STEP.stderr`.
+A failed job delivers what it wrote too; delete its `out` and resubmit to run it again.
