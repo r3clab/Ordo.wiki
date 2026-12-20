@@ -70,12 +70,18 @@ These fields belong to each step:
 
 - `env` sets environment variables visible in job records and the UI.
   `NVIDIA_*` names are reserved.
-- `network` is `none` by default or `egress` for outbound access through pasta.
-- `cap_add` adds capabilities.
-  Only `NET_ADMIN` is allowed.
-- `services` selects names from the server config's service map.
-  SSH forwards each endpoint to `/services/NAME/socket`, even with networking disabled.
-  Services are unavailable while the SSH connection is down.
+- `network` is `none` by default, `egress` for outbound access through pasta, or `{"allow": ["pypi.org"]}` for the listed hosts and their subdomains only.
+  Allowed entries are lowercase host names, not addresses.
+  An allowlist leaves the container without a network.
+  Ordo points `HTTP_PROXY` and `HTTPS_PROXY` at `127.0.0.1:3128`, an HTTP proxy it runs on the worker as a systemd user unit, outside the container.
+  Programs that ignore those variables reach nothing.
+  The proxy connects only to public addresses, so an allowed name cannot lead to the worker or its private network.
+- `services` maps names from the server config's service map to loopback ports, such as `{"model": 8317}`.
+  The step reaches each endpoint at `127.0.0.1:PORT`, even with networking disabled.
+  Ports range from 1024 to 65535, and 3128 belongs to the proxy.
+  SSH forwards each endpoint, so services are unavailable while the SSH connection is down.
+- `cap_add` is no longer accepted.
+  Containers get no added capabilities.
 
 ## Secrets
 

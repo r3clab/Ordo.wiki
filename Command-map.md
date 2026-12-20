@@ -1,7 +1,7 @@
 `ordo server` owns the durable queue and drives workers over SSH.
 Run `submit` and `queue` on the server host.
 They use a private Unix socket in the server state directory.
-`ordo schema` runs independently and needs no server.
+`ordo schema` and `ordo sandbox` run independently and need no server.
 Use `ordo <command> --help` for exact syntax.
 
 ## Configuration and state
@@ -26,6 +26,7 @@ Clients must use the same state directory as the server.
 | `ordo queue stop` | End the current step and keep its collected outputs. | `--id ID`, `--out DIR`, or unfinished jobs under `--under DIR`. |
 | `ordo queue cancel` | Abandon a job without delivering outputs. | The same selectors as `stop`. |
 | `ordo schema` | Print the job JSON Schema without contacting the server. | Optional `request`, or `--out DIR` to write `request.schema.json`. |
+| `ordo sandbox` | Run `podman run` on this machine, in the foreground, with a step's network and services. | `--job JSON` with `network` and `services`, `--service NAME=HOST:PORT` per service, then `--` and the `podman run` arguments. |
 
 ## Submission and results
 
